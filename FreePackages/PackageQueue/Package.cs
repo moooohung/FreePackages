@@ -18,15 +18,21 @@ namespace FreePackages {
 		[JsonInclude]
 		public int? FilterHash { get; set; } = null;
 
+		// Combined app types of what this package grants; null until classified
+		[JsonInclude]
+		public EAppType? AppType { get; set; } = null;
+
 		public bool ShouldSerializeStartTime() => StartTime != null;
 		public bool ShouldSerializeFilterHash() => FilterHash != null;
-		
+		public bool ShouldSerializeAppType() => AppType != null;
+
 		[JsonConstructor]
-		public Package(EPackageType type, uint id, ulong? startTime = null, int? filterHash = null) {
+		public Package(EPackageType type, uint id, ulong? startTime = null, int? filterHash = null, EAppType? appType = null) {
 			Type = type;
 			ID = id;
 			StartTime = (startTime > 0) ? startTime : null;
 			FilterHash = filterHash;
+			AppType = appType;
 		}
 	}
 

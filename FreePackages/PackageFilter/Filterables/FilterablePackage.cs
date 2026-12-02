@@ -27,6 +27,7 @@ namespace FreePackages {
 		internal bool AllowPurchaseFromRestrictedCountries;
 		internal bool FreeWeekend;
 		internal bool BetaTesterPackage;
+		internal EAppType ContentTypes => PackageContents.Aggregate(EAppType.Invalid, static (types, app) => types | app.Type);
 		
 		internal FilterablePackage(SteamApps.PICSProductInfoCallback.PICSProductInfo productInfo) : this(productInfo.ID, productInfo.KeyValues) {}
 		internal FilterablePackage(KeyValue kv) : this(Convert.ToUInt32(kv.Name), kv) {}

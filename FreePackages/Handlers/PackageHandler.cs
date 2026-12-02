@@ -25,11 +25,11 @@ namespace FreePackages {
 		private static SemaphoreSlim AddHandlerSemaphore = new SemaphoreSlim(1, 1);
 		private static SemaphoreSlim ProcessChangesSemaphore = new SemaphoreSlim(1, 1);
 
-		private PackageHandler(Bot bot, BotCache botCache, List<FilterConfig> filterConfigs, uint? packageLimit, bool pauseWhilePlaying, bool pauseWhileFarming) {
+		private PackageHandler(Bot bot, BotCache botCache, List<FilterConfig> filterConfigs, uint? packageLimit, bool pauseWhilePlaying, bool pauseWhileFarming, EAppType prioritizedTypes) {
 			Bot = bot;
 			BotCache = botCache;
 			PackageFilter = new PackageFilter(botCache, filterConfigs);
-			ActivationQueue = new ActivationQueue(bot, botCache, pauseWhilePlaying, pauseWhileFarming, packageLimit, PackageFilter);
+			ActivationQueue = new ActivationQueue(bot, botCache, pauseWhilePlaying, pauseWhileFarming, packageLimit, PackageFilter, prioritizedTypes);
 			RemovalQueue = new RemovalQueue(bot, botCache, pauseWhilePlaying, pauseWhileFarming);
 			UserDataRefreshTimer = new Timer(async e => await FetchUserData().ConfigureAwait(false), null, Timeout.Infinite, Timeout.Infinite);
 		}
@@ -40,7 +40,7 @@ namespace FreePackages {
 			UserDataRefreshTimer.Dispose();
 		}
 
-		internal static async Task AddHandler(Bot bot, List<FilterConfig> filterConfigs, uint? packageLimit, bool pauseWhilePlaying, bool pauseWhileFarming) {
+		internal static async Task AddHandler(Bot bot, List<FilterConfig> filterConfigs, uint? packageLimit, bool pauseWhilePlaying, bool pauseWhileFarming, EAppType prioritizedTypes) {
 			if (Handlers.ContainsKey(bot.BotName)) {
 				Handlers[bot.BotName].Dispose();
 				Handlers.TryRemove(bot.BotName, out PackageHandler? _);
@@ -64,7 +64,7 @@ namespace FreePackages {
 					botCache = new(cacheFilePath);
 				}
 
-				Handlers.TryAdd(bot.BotName, new PackageHandler(bot, botCache, filterConfigs, packageLimit, pauseWhilePlaying, pauseWhileFarming));
+				Handlers.TryAdd(bot.BotName, new PackageHandler(bot, botCache, filterConfigs, packageLimit, pauseWhilePlaying, pauseWhileFarming, prioritizedTypes));
 			} finally {
 				AddHandlerSemaphore.Release();
 			}
@@ -280,7 +280,7 @@ namespace FreePackages {
 					return;
 				}
 
-				BotCache.AddPackage(new Package(EPackageType.App, app.ID, filterHash: PackageFilter.Hash));
+				BotCache.AddPackage(new Package(EPackageType.App, app.ID, filterHash: PackageFilter.Hash, appType: app.Type));
 			} finally {
 				BotCache.RemoveChange(appID: app.ID);
 			}
@@ -304,7 +304,7 @@ namespace FreePackages {
 					return;
 				}
 
-				if (BotCache.AddPackage(new Package(EPackageType.Sub, package.ID, package.StartTime, filterHash: PackageFilter.Hash))) {
+				if (BotCache.AddPackage(new Package(EPackageType.Sub, package.ID, package.StartTime, filterHash: PackageFilter.Hash, appType: package.ContentTypes))) {
 					// Remove duplicates.  
 					// Whenever we're trying to activate an app and also an package for that app, get rid of the app.
 					// This is because the error messages for activating packages are more descriptive and useful.
@@ -337,7 +337,7 @@ namespace FreePackages {
 					return;
 				}
 
-				BotCache.AddPackage(new Package(EPackageType.Playtest, app.Parent.ID, filterHash: PackageFilter.Hash));
+				BotCache.AddPackage(new Package(EPackageType.Playtest, app.Parent.ID, filterHash: PackageFilter.Hash, appType: app.Type));
 			} finally {
 				BotCache.RemoveChange(appID: app.ID);
 			}

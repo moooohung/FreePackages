@@ -139,10 +139,15 @@ namespace FreePackages {
 			return true;
 		}
 
-		internal Package? GetNextPackage(HashSet<EPackageType> types) {
-			// Return the package which should be activated first, prioritizing first packages which have a start and end date
+		internal Package? GetNextPackage(HashSet<EPackageType> types, EAppType prioritizedTypes = EAppType.Invalid) {
+			// Return the package which should be activated first, prioritizing first packages which have a start and end date, then packages of the prioritized app types
 			ulong now = DateUtils.DateTimeToUnixTime(DateTime.UtcNow);
 			Package? package = Packages.FirstOrDefault(x => x.StartTime != null && now > x.StartTime && types.Contains(x.Type));
+			if (package != null) {
+				return package;
+			}
+
+			package = Packages.FirstOrDefault(x => x.StartTime == null && types.Contains(x.Type) && ((x.AppType ?? EAppType.Invalid) & prioritizedTypes) != 0);
 			if (package != null) {
 				return package;
 			}

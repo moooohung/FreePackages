@@ -13,20 +13,38 @@ namespace FreePackages {
 		internal const uint MaxActivationsPerPeriod = 30; // Steam's imposed limit
 		internal const uint ActivationPeriodMinutes = 90; // Steam's imposed limit
 		internal readonly PackageFilter PackageFilter;
+		private readonly EAppType PrioritizedTypes;
 		internal static readonly HashSet<EPackageType> ActivationTypes = [EPackageType.App, EPackageType.Sub, EPackageType.Playtest];
 		internal int ActivationsRemaining => BotCache.Packages.Where(x => ActivationTypes.Contains(x.Type)).Count();
 
-		internal ActivationQueue(Bot bot, BotCache botCache, bool pauseWhilePlaying, bool pauseWhileFarming, uint? packageLimit, PackageFilter packageFilter) : base(bot, botCache, pauseWhilePlaying, pauseWhileFarming) {
+		internal ActivationQueue(Bot bot, BotCache botCache, bool pauseWhilePlaying, bool pauseWhileFarming, uint? packageLimit, PackageFilter packageFilter, EAppType prioritizedTypes) : base(bot, botCache, pauseWhilePlaying, pauseWhileFarming) {
 			PackageFilter = packageFilter;
+			PrioritizedTypes = prioritizedTypes;
 
 			if (packageLimit != null) {
 				ActivationsPerPeriod = Math.Min(packageLimit.Value, MaxActivationsPerPeriod);
 			}
 		}
 
-		protected override Package? GetNextPackage() => BotCache.GetNextPackage(ActivationTypes);
+		protected override Package? GetNextPackage() => BotCache.GetNextPackage(ActivationTypes, PrioritizedTypes);
 
 		protected override async Task<DateTime?> BeforeProcessing(Package package) {
+			// Packages queued before their app type was recorded can't be ordered by priority until they're classified
+			if (PrioritizedTypes != EAppType.Invalid && package.StartTime == null) {
+				List<Package> unclassified = BotCache.Packages.Where(x => ActivationTypes.Contains(x.Type) && x.AppType == null).Take(ProductInfo.ItemsPerProductInfoRequest).ToList();
+				if (unclassified.Count > 0) {
+					if (!await ClassifyPackages(unclassified).ConfigureAwait(false)) {
+						Bot.ArchiLogger.LogGenericError(Strings.ProductInfoFetchFailed);
+
+						return DateTime.Now.AddMinutes(1);
+					}
+
+					BotCache.SaveChanges();
+
+					return DateTime.Now.AddSeconds(1);
+				}
+			}
+
 			// Rate limit reached
 			if (BotCache.NumActivationsPastPeriod() >= ActivationsPerPeriod) {
 				DateTime resumeTime = BotCache.GetLastActivation()!.Value.AddMinutes(ActivationPeriodMinutes + 1);
@@ -113,6 +131,49 @@ namespace FreePackages {
 			}
 
 			return null;
+		}
+
+		private static async Task<bool> ClassifyPackages(List<Package> packages) {
+			HashSet<uint> appIDs = packages.Where(x => x.Type == EPackageType.App).Select(x => x.ID).ToHashSet();
+			HashSet<uint> subIDs = packages.Where(x => x.Type == EPackageType.Sub).Select(x => x.ID).ToHashSet();
+			Dictionary<uint, EAppType> appTypes = new();
+			Dictionary<uint, EAppType> subTypes = new();
+
+			if (appIDs.Count > 0 || subIDs.Count > 0) {
+				List<SteamApps.PICSProductInfoCallback>? productInfos = await ProductInfo.GetProductInfo(appIDs: appIDs, packageIDs: subIDs).ConfigureAwait(false);
+				if (productInfos == null) {
+					return false;
+				}
+
+				foreach (SteamApps.PICSProductInfoCallback.PICSProductInfo app in productInfos.SelectMany(static result => result.Apps.Values)) {
+					appTypes[app.ID] = new FilterableApp(app).Type;
+				}
+
+				List<FilterablePackage> subs = productInfos.SelectMany(static result => result.Packages.Values).Select(static sub => new FilterablePackage(sub)).ToList();
+				HashSet<uint> contentIDs = subs.SelectMany(static sub => sub.PackageContentIDs).ToHashSet();
+				if (contentIDs.Count > 0) {
+					var contentProductInfos = (await ProductInfo.GetProductInfo(appIDs: contentIDs).ConfigureAwait(false))?.SelectMany(static result => result.Apps.Values).ToList();
+					if (contentProductInfos == null) {
+						return false;
+					}
+
+					subs.ForEach(sub => sub.AddPackageContents(contentProductInfos.Where(x => sub.PackageContentIDs.Contains(x.ID))));
+				}
+
+				subs.ForEach(sub => subTypes[sub.ID] = sub.ContentTypes);
+			}
+
+			// Anything Steam returned no info for is classified as Invalid, which is never prioritized but is still activated
+			foreach (Package package in packages) {
+				package.AppType = package.Type switch {
+					EPackageType.Playtest => EAppType.Beta,
+					EPackageType.App => appTypes.GetValueOrDefault(package.ID, EAppType.Invalid),
+					EPackageType.Sub => subTypes.GetValueOrDefault(package.ID, EAppType.Invalid),
+					_ => EAppType.Invalid
+				};
+			}
+
+			return true;
 		}
 
 		protected override DateTime? HandleResult(Package package, EResult result) {

@@ -111,6 +111,18 @@ A maximum of 30 packages can be activated per 1.5 hours.  By default, this plugi
 
 ---
 
+### Prioritizing app types
+
+By default, queued packages are activated in no particular order.  You can have the plugin activate certain kinds of apps first by adding `FreePackagesPrioritizedTypes` to your individual bot's config file.  Packages of the listed types are activated before any other queued package, and everything else is activated only once none of them are waiting:
+
+```json
+"FreePackagesPrioritizedTypes": ["Game", "DLC"],
+```
+
+Valid types are the same as for the `Types` filter.  A package counts as prioritized when any app it grants has a listed type.  Playtests count as `Beta`.  Packages that are only available for a limited time are still activated before everything else.  Packages that were queued before this setting was used are classified automatically, which delays activations for a few minutes while their app info is fetched.
+
+---
+
 ### Enabling package filters
 
 By default, the plugin will attempt to activate all free non-demo and non-playtest packages.  You can control what kinds of packages are activated by adding `FreePackagesFilters` to your individual bot's config files with the following structure:

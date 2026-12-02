@@ -14,7 +14,7 @@ namespace FreePackages {
 	[Export(typeof(IPlugin))]
 	public sealed class FreePackages : IASF, IBotModules, ISteamPICSChanges, IBotSteamClient, IBotConnection, IBotCommand, IGitHubPluginUpdates {
 		public string Name => nameof(FreePackages);
-		public string RepositoryName => "Citrinate/FreePackages";
+		public string RepositoryName => "moooohung/FreePackages";
 		public Version Version => typeof(FreePackages).Assembly.GetName().Version ?? new Version("0");
 		internal static GlobalCache? GlobalCache;
 
@@ -46,6 +46,7 @@ namespace FreePackages {
 			uint? packageLimit = null;
 			bool pauseWhilePlaying = false;
 			bool pauseWhileFarming = false;
+			EAppType prioritizedTypes = EAppType.Invalid;
 			List<FilterConfig> filterConfigs = new();
 
 			foreach (KeyValuePair<string, JsonElement> configProperty in additionalConfigProperties) {
@@ -74,6 +75,18 @@ namespace FreePackages {
 						break;
 					}
 
+					case "FreePackagesPrioritizedTypes" when configProperty.Value.ValueKind == JsonValueKind.Array: {
+						foreach (JsonElement typeName in configProperty.Value.EnumerateArray()) {
+							if (typeName.ValueKind == JsonValueKind.String && Enum.TryParse(typeName.GetString(), true, out EAppType type)) {
+								prioritizedTypes |= type;
+							} else {
+								bot.ArchiLogger.LogGenericWarning("Unknown Free Packages Prioritized Type : " + typeName.ToString());
+							}
+						}
+						bot.ArchiLogger.LogGenericInfo("Free Packages Prioritized Types : " + prioritizedTypes.ToString());
+						break;
+					}
+
 					case "FreePackagesFilter": {
 						FilterConfig? filter = configProperty.Value.ToJsonObject<FilterConfig>();
 						if (filter != null) {
@@ -95,7 +108,7 @@ namespace FreePackages {
 			}
 			
 			if (isEnabled) {
-				await PackageHandler.AddHandler(bot, filterConfigs, packageLimit, pauseWhilePlaying, pauseWhileFarming).ConfigureAwait(false);
+				await PackageHandler.AddHandler(bot, filterConfigs, packageLimit, pauseWhilePlaying, pauseWhileFarming, prioritizedTypes).ConfigureAwait(false);
 			}
 		}
 
